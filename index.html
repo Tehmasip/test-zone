@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <!-- one page for computers, phones and tablets: the canvas fills the window, nothing zooms or scrolls under a thumb -->
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#22304F">
+    <meta name="format-detection" content="telephone=no">
+    <title>Test Zone</title>
+    <style>
+      html, body {
+        margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #22304F;
+        overscroll-behavior: none; touch-action: none;
+        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+        -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+      }
+      #unity-canvas {
+        position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block;
+        background: #22304F; outline: none; touch-action: none;
+      }
+      #ts-loading {
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: radial-gradient(ellipse at 50% 35%, #F4FBFF 0%, #D8F1F0 60%, #A9DEDB 100%);
+        font-family: "Trebuchet MS", "Segoe UI", Verdana, sans-serif; color: #22304F; text-align: center;
+        transition: opacity 0.5s ease;
+      }
+      #ts-loading .small { font-size: clamp(14px, 2.4vmin, 22px); letter-spacing: 0.3em; opacity: 0.85; }
+      #ts-loading .big {
+        font-size: clamp(34px, 10vmin, 96px); font-weight: 900; color: #FF7A45; line-height: 1.05; margin: 0.15em 0 0.5em;
+        text-shadow: 0 0.05em 0 #22304F;
+      }
+      #ts-bar { width: min(62vw, 520px); height: clamp(14px, 2.6vmin, 22px); border-radius: 999px; background: #F4FBFF; padding: 4px; box-shadow: 0 0 0 3px #22304F; }
+      #ts-fill { height: 100%; width: 0%; border-radius: 999px; background: repeating-linear-gradient(115deg, #FF7A45 0 18px, #FFC02E 18px 30px); transition: width 0.2s ease; }
+      #ts-tip { margin-top: 1.2em; font-size: clamp(14px, 2.6vmin, 22px); color: #0A807F; font-weight: 700; max-width: 80vw; }
+      #ts-turn { display: none; margin-top: 1.4em; font-size: clamp(14px, 3.2vmin, 22px); }
+      #ts-turn .phone {
+        display: inline-block; width: 18px; height: 30px; border: 3px solid #22304F; border-radius: 5px; vertical-align: middle;
+        margin-right: 0.6em; animation: ts-tilt 2.4s ease-in-out infinite;
+      }
+      @keyframes ts-tilt { 0%, 20% { transform: rotate(0deg); } 45%, 75% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
+      @media (orientation: portrait) and (pointer: coarse) { #ts-turn { display: block; } }
+      /* held upright while playing: a hint that does not block anything */
+      #ts-side { display: none; position: fixed; left: 50%; top: 21%; transform: translateX(-50%); z-index: 5; pointer-events: none; white-space: nowrap;
+        background: #F4FBFF; color: #22304F; padding: 10px 18px; border-radius: 999px; box-shadow: 0 0 0 3px #22304F; font: 700 15px "Trebuchet MS", "Segoe UI", Verdana, sans-serif; }
+      #ts-side .phone { display: inline-block; width: 12px; height: 20px; border: 2px solid #22304F; border-radius: 4px; vertical-align: middle; margin-right: 0.8em; animation: ts-tilt 2.4s ease-in-out infinite; }
+      @media (orientation: portrait) and (pointer: coarse) { body.ts-playing #ts-side { display: block; } }
+      #ts-error { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 80vw;
+        background: #FFC02E; color: #22304F; padding: 16px 22px; border-radius: 14px; font-family: sans-serif; font-weight: 700; }
+    </style>
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="ts-loading">
+      <div class="small">DREAMERS &amp; FOUNDERS</div>
+      <div class="big">TEST ZONE</div>
+      <div id="ts-bar"><div id="ts-fill"></div></div>
+      <div id="ts-tip">Stop guessing. Start testing.</div>
+      <div id="ts-turn"><span class="phone"></span>Turn your device sideways to play</div>
+    </div>
+    <div id="ts-side"><span class="phone"></span>Turn sideways for a bigger view</div>
+    <div id="ts-error"></div>
+    <script>
+      var canvas = document.querySelector("#unity-canvas");
+      var isMobile = /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+      // keep the page itself still: no pinch zoom, no double-tap zoom, no pull-to-refresh, no long-press menu
+      var stop = function (e) { if (e.cancelable) e.preventDefault(); };
+      document.addEventListener("touchmove", stop, { passive: false });
+      document.addEventListener("gesturestart", stop, { passive: false });
+      document.addEventListener("gesturechange", stop, { passive: false });
+      document.addEventListener("dblclick", stop, { passive: false });
+      document.addEventListener("contextmenu", stop);
+      // the address bar coming and going on a phone resizes the window: scroll it back so the canvas stays put
+      window.addEventListener("resize", function () { window.scrollTo(0, 0); });
+
+      function unityShowBanner(msg, type) {
+        if (type == "error") { var e = document.querySelector("#ts-error"); e.textContent = msg; e.style.display = "block"; }
+        else console.warn(msg);
+      }
+
+      var buildUrl = "Build";
+      var loaderUrl = buildUrl + "/TestZone_WebGL.loader.js";
+      var config = {
+        arguments: [],
+        dataUrl: buildUrl + "/TestZone_WebGL.data.unityweb",
+        frameworkUrl: buildUrl + "/TestZone_WebGL.framework.js.unityweb",
+        codeUrl: buildUrl + "/TestZone_WebGL.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "Test Zone",
+        productVersion: "3.0",
+        showBanner: unityShowBanner,
+      };
+      // a phone's screen can be 3x dense: drawing every one of those pixels costs more than it shows. 2x is sharp.
+      // (The 3D view has its own render scale on top of this, set by the game's graphics level.)
+      if (isMobile) config.devicePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+      var script = document.createElement("script");
+      script.src = loaderUrl;
+      script.onload = function () {
+        createUnityInstance(canvas, config, function (progress) {
+          document.querySelector("#ts-fill").style.width = Math.round(100 * progress) + "%";
+        }).then(function (unityInstance) {
+          window.unityInstance = unityInstance;
+          var l = document.querySelector("#ts-loading");
+          l.style.opacity = "0";
+          document.body.classList.add("ts-playing");
+          setTimeout(function () { l.style.display = "none"; }, 520);
+          canvas.focus();
+        }).catch(function (message) {
+          unityShowBanner(message, "error");
+        });
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>
